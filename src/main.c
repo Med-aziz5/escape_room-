@@ -1,0 +1,214 @@
+#include "raylib.h"
+#include "ui.h"
+#include "game.h"
+#include "puzzles.h"
+#include <string.h>
+#include <stdio.h>
+
+typedef enum { MENU, USERNAME, ROOM, VICTORY, CONTINUE_GAME, LEADERBOARD } Screen;
+
+/* Draws a simple labeled panel area for readable terminal-like UI. */
+static void DrawPanel(Rectangle r, const char *title)
+{
+    DrawRectangleRec(r, (Color){ 12, 22, 40, 240 });
+    DrawRectangleLinesEx(r, 2, (Color){ 0, 180, 180, 255 });
+    DrawText(title, (int)r.x + 12, (int)r.y + 10, 20, SKYBLUE);
+}
+
+/* Returns 1 if the name is empty or only spaces. */
+static int IsBlankName(const char *s)
+{
+    int i = 0;
+    if (!s) return 1;
+    while (s[i] == ' ') i++;
+    return s[i] == '\0';
+}
+
+int main(void)
+{
+    Screen screen = MENU;
+    Screen next;
+    bool running = true;
+    Game game;
+    TextInput nameInput;
+    TextInput answerInput;
+    char roomLabel[80];
+    char scoreLabel[40];
+    char hintLabel[40];
+    char loadError[FEEDBACK_LEN];
+    const char *nameError = NULL;
+
+    loadError[0] = '\0';
+    InitGame(&game);
+    TextInputInit(&nameInput, MAX_NAME - 1);
+    TextInputInit(&answerInput, 63);
+
+    /* Load the puzzle linked list from file at startup. */
+    if (!LoadGameData(&game, "data/puzzles.txt"))
+    {
+        snprintf(loadError, sizeof(loadError), "%s", game.feedback); /* shown on menu; game still runs */
+    }
+
+    InitWindow(900, 600, "Cyber Escape Room");
+    SetTargetFPS(60);
+
+    while (running && !WindowShouldClose())
+    {
+        next = screen;
+
+        /* --- input / state updates (before drawing) --- */
+        if (screen == USERNAME)
+        {
+            TextInputUpdate(&nameInput);
+            if (IsKeyPressed(KEY_ENTER))
+            {
+                /* Validate: name must not be empty (spaces don't count). */
+                if (IsBlankName(nameInput.text))
+                    nameError = "Name cannot be empty.";
+                else if (game.puzzleHead == NULL)
+                    nameError = "Cannot start: puzzles not loaded.";
+                else
+                {
+                    StartNewGame(&game, nameInput.text);
+                    TextInputInit(&answerInput, 63);
+                    nameError = NULL;
+                    next = ROOM;
+                }
+            }
+            if (IsKeyPressed(KEY_ESCAPE)) next = MENU;
+        }
+        else if (screen == ROOM)
+        {
+            TextInputUpdate(&answerInput);
+            if (IsKeyPressed(KEY_ESCAPE)) next = MENU;
+
+            /* Enter submits the answer (same as Submit button). */
+            if (IsKeyPressed(KEY_ENTER) && !game.finished && game.current)
+            {
+                SubmitAnswer(&game, answerInput.text);
+                TextInputInit(&answerInput, 63); /* clear box after submit */
+                if (game.finished) next = VICTORY;
+            }
+        }
+        else if (screen == VICTORY)
+        {
+            if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_ENTER)) next = MENU;
+        }
+        else if (screen == CONTINUE_GAME || screen == LEADERBOARD)
+        {
+            if (IsKeyPressed(KEY_ESCAPE)) next = MENU;
+        }
+
+        BeginDrawing();
+        ClearBackground((Color){ 8, 14, 30, 255 });
+
+        if (screen == MENU)
+        {
+            DrawCentered("CYBER ESCAPE ROOM", 90, 50, GREEN);
+            DrawCentered("Solve the rooms. Escape the system.", 150, 20, LIGHTGRAY);
+
+            if (Button((Rectangle){ 325, 220, 250, 50 }, "New Game"))    next = USERNAME;
+            if (Button((Rectangle){ 325, 290, 250, 50 }, "Continue"))    next = CONTINUE_GAME;
+            if (Button((Rectangle){ 325, 360, 250, 50 }, "Leaderboard")) next = LEADERBOARD;
+            if (Button((Rectangle){ 325, 430, 250, 50 }, "Exit"))        running = false;
+
+            if (loadError[0] != '\0')
+                DrawCentered(loadError, 510, 20, RED);
+        }
+        else if (screen == USERNAME)
+        {
+            DrawCentered("NEW AGENT", 80, 44, GREEN);
+            DrawCentered("Enter your agent name (max 29 chars):", 160, 22, RAYWHITE);
+
+            DrawTextInput((Rectangle){ 250, 220, 400, 50 }, &nameInput, true);
+
+            if (Button((Rectangle){ 250, 300, 190, 45 }, "Start"))
+            {
+                if (IsBlankName(nameInput.text))
+                    nameError = "Name cannot be empty.";
+                else if (game.puzzleHead == NULL)
+                    nameError = "Cannot start: puzzles not loaded.";
+                else
+                {
+                    StartNewGame(&game, nameInput.text);
+                    TextInputInit(&answerInput, 63);
+                    nameError = NULL;
+                    next = ROOM;
+                }
+            }
+            if (Button((Rectangle){ 460, 300, 190, 45 }, "Back")) { nameError = NULL; next = MENU; }
+
+            if (nameError)
+                DrawCentered(nameError, 370, 20, RED);
+            DrawCentered("Press Enter to start, Esc to go back.", 540, 18, GRAY);
+        }
+        else if (screen == ROOM)
+        {
+            if (game.current)
+            {
+                snprintf(roomLabel, sizeof(roomLabel), "ROOM %d: %s", game.currentRoom, game.current->title);
+                DrawCentered(roomLabel, 30, 34, GREEN);
+
+                snprintf(scoreLabel, sizeof(scoreLabel), "Score: %d", game.score);
+                DrawText(scoreLabel, 30, 35, 20, YELLOW);
+                snprintf(hintLabel, sizeof(hintLabel), "Hints: %d", game.hintsUsed);
+                DrawText(hintLabel, 760, 35, 20, YELLOW);
+                DrawText(game.username, 30, 60, 18, LIGHTGRAY);
+
+                DrawPanel((Rectangle){ 60, 100, 780, 150 }, "MISSION");
+                DrawText(game.current->question, 80, 145, 22, RAYWHITE);
+
+                DrawText("Your answer:", 60, 280, 20, SKYBLUE);
+                DrawTextInput((Rectangle){ 60, 310, 780, 50 }, &answerInput, true);
+
+                if (Button((Rectangle){ 60, 390, 180, 45 }, "Submit"))
+                {
+                    SubmitAnswer(&game, answerInput.text);
+                    TextInputInit(&answerInput, 63);
+                    if (game.finished) next = VICTORY;
+                }
+                if (Button((Rectangle){ 260, 390, 180, 45 }, "Hint"))
+                {
+                    UseHint(&game);
+                }
+                if (Button((Rectangle){ 660, 390, 180, 45 }, "Back")) next = MENU;
+
+                if (game.feedback[0] != '\0')
+                    DrawCentered(game.feedback, 470, 22, game.feedbackOk ? GREEN : ORANGE);
+
+                DrawCentered("Enter = submit   Esc = menu", 555, 18, GRAY);
+            }
+            else
+            {
+                DrawCentered("No puzzle loaded.", 250, 30, RED);
+                if (Button((Rectangle){ 325, 430, 250, 50 }, "Back")) next = MENU;
+            }
+        }
+        else if (screen == VICTORY)
+        {
+            DrawCentered("SYSTEM ESCAPED!", 90, 48, GREEN);
+            DrawCentered("You solved all rooms.", 150, 24, RAYWHITE);
+
+            snprintf(scoreLabel, sizeof(scoreLabel), "Final score: %d", game.score);
+            DrawCentered(scoreLabel, 240, 30, YELLOW);
+            snprintf(hintLabel, sizeof(hintLabel), "Hints used: %d", game.hintsUsed);
+            DrawCentered(hintLabel, 280, 24, SKYBLUE);
+            DrawCentered(game.username, 320, 22, LIGHTGRAY);
+
+            DrawCentered("Attempt history will appear here in Step 3.", 380, 20, GRAY);
+            if (Button((Rectangle){ 325, 450, 250, 50 }, "Back to Menu")) next = MENU;
+        }
+        else
+        {
+            DrawCentered("Coming soon...", 250, 30, RAYWHITE);
+            if (Button((Rectangle){ 325, 430, 250, 50 }, "Back")) next = MENU;
+        }
+
+        EndDrawing();
+        screen = next;
+    }
+
+    CleanupGame(&game);
+    CloseWindow();
+    return 0;
+}

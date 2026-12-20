@@ -1,0 +1,5 @@
+# title|question|answer|hint
+Authentication|Which password is strongest? Type the password: A) password123  B) Tr0ub4dor!  C) S!gma#92kL|C|Look for length, mixed case, numbers, and symbols.
+Cryptography|Decode this message: FDHVDU  (shift each letter back by 3)|CAESAR|Move each letter back by 3.
+Forensics|Which log entry is suspicious? Type A, B, C, or D:  A) 10:01 LOGIN ok  B) 10:02 LOGIN ok  C) 10:03 LOGIN fail x50 from 45.9.1.7  D) 10:04 LOGOUT|C|Look for repeated failures from an unknown source.
+Master Lock|Combine clues from previous rooms. Enter: STRONG-CAESAR-45.9.1.7|STRONG-CAESAR-45.9.1.7|Use the key idea from each previous room.
