@@ -6,6 +6,7 @@
 
 #define MAX_NAME 30
 #define FEEDBACK_LEN 120
+#define MAX_ROOMS 16
 
 typedef struct {
     char username[MAX_NAME];
@@ -13,6 +14,7 @@ typedef struct {
     Puzzle *current;      /* current room node; NULL means escaped/finished */
     int currentRoom;      /* 1-based room number, for display/save later */
     int hintsUsed;        /* total hints used */
+    int hintsPerRoom[MAX_ROOMS]; /* hints used per room (for save file) */
     int score;            /* displayed score (computed from history + hints) */
     char feedback[FEEDBACK_LEN];
     int feedbackOk;       /* 1 = success (green), 0 = error/info (red) */

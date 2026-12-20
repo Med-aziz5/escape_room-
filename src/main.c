@@ -3,6 +3,7 @@
 #include "game.h"
 #include "puzzles.h"
 #include "history.h"
+#include "save.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -75,9 +76,11 @@ int main(void)
     char scoreLabel[40];
     char hintLabel[40];
     char loadError[FEEDBACK_LEN];
+    char saveMsg[FEEDBACK_LEN];
     const char *nameError = NULL;
 
     loadError[0] = '\0';
+    saveMsg[0] = '\0';
     InitGame(&game);
     TextInputInit(&nameInput, MAX_NAME - 1);
     TextInputInit(&answerInput, 63);
@@ -111,6 +114,7 @@ int main(void)
                     StartNewGame(&game, nameInput.text);
                     TextInputInit(&answerInput, 63);
                     nameError = NULL;
+                    SaveGame(&game, "save/save.txt"); /* create initial save */
                     next = ROOM;
                 }
             }
@@ -125,6 +129,7 @@ int main(void)
             if (IsKeyPressed(KEY_ENTER) && !game.finished && game.current)
             {
                 SubmitAnswer(&game, answerInput.text);
+                SaveGame(&game, "save/save.txt"); /* save after every answer */
                 TextInputInit(&answerInput, 63); /* clear box after submit */
                 if (game.finished) next = VICTORY;
             }
@@ -133,7 +138,11 @@ int main(void)
         {
             if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_ENTER)) next = MENU;
         }
-        else if (screen == CONTINUE_GAME || screen == LEADERBOARD)
+        else if (screen == CONTINUE_GAME)
+        {
+            if (IsKeyPressed(KEY_ESCAPE)) next = MENU;
+        }
+        else if (screen == LEADERBOARD)
         {
             if (IsKeyPressed(KEY_ESCAPE)) next = MENU;
         }
@@ -146,13 +155,31 @@ int main(void)
             DrawCentered("CYBER ESCAPE ROOM", 90, 50, GREEN);
             DrawCentered("Solve the rooms. Escape the system.", 150, 20, LIGHTGRAY);
 
-            if (Button((Rectangle){ 325, 220, 250, 50 }, "New Game"))    next = USERNAME;
-            if (Button((Rectangle){ 325, 290, 250, 50 }, "Continue"))    next = CONTINUE_GAME;
+            if (Button((Rectangle){ 325, 220, 250, 50 }, "New Game")) { nameError = NULL; saveMsg[0] = '\0'; next = USERNAME; }
+            if (Button((Rectangle){ 325, 290, 250, 50 }, "Continue"))
+            {
+                if (game.puzzleHead == NULL)
+                {
+                    snprintf(saveMsg, sizeof(saveMsg), "Cannot continue: puzzles not loaded.");
+                }
+                else if (LoadGame(&game, "save/save.txt"))
+                {
+                    TextInputInit(&answerInput, 63);
+                    saveMsg[0] = '\0';
+                    next = game.finished ? VICTORY : ROOM;
+                }
+                else
+                {
+                    snprintf(saveMsg, sizeof(saveMsg), "No valid save found. Start a New Game.");
+                }
+            }
             if (Button((Rectangle){ 325, 360, 250, 50 }, "Leaderboard")) next = LEADERBOARD;
             if (Button((Rectangle){ 325, 430, 250, 50 }, "Exit"))        running = false;
 
             if (loadError[0] != '\0')
                 DrawCentered(loadError, 510, 20, RED);
+            else if (saveMsg[0] != '\0')
+                DrawCentered(saveMsg, 510, 20, ORANGE);
         }
         else if (screen == USERNAME)
         {
@@ -172,6 +199,7 @@ int main(void)
                     StartNewGame(&game, nameInput.text);
                     TextInputInit(&answerInput, 63);
                     nameError = NULL;
+                    SaveGame(&game, "save/save.txt"); /* create initial save */
                     next = ROOM;
                 }
             }
@@ -203,12 +231,14 @@ int main(void)
                 if (Button((Rectangle){ 60, 390, 180, 45 }, "Submit"))
                 {
                     SubmitAnswer(&game, answerInput.text);
+                    SaveGame(&game, "save/save.txt"); /* save after every answer */
                     TextInputInit(&answerInput, 63);
                     if (game.finished) next = VICTORY;
                 }
                 if (Button((Rectangle){ 260, 390, 180, 45 }, "Hint"))
                 {
                     UseHint(&game);
+                    SaveGame(&game, "save/save.txt"); /* persist hint usage too */
                 }
                 if (Button((Rectangle){ 660, 390, 180, 45 }, "Back")) next = MENU;
 

@@ -15,12 +15,14 @@ static void copyText(char *dst, int dstSize, const char *src)
 
 void InitGame(Game *g)
 {
+    int i;
     if (!g) return;
     g->username[0] = '\0';
     g->puzzleHead = NULL;
     g->current = NULL;
     g->currentRoom = 0;
     g->hintsUsed = 0;
+    for (i = 0; i < MAX_ROOMS; i++) g->hintsPerRoom[i] = 0;
     g->score = 0;
     g->feedback[0] = '\0';
     g->feedbackOk = 0;
@@ -105,6 +107,7 @@ int LoadGameData(Game *g, const char *puzzlePath)
 
 void StartNewGame(Game *g, const char *username)
 {
+    int i;
     if (!g) return;
 
     /* Clear old attempt history when starting fresh. */
@@ -116,6 +119,7 @@ void StartNewGame(Game *g, const char *username)
 
     copyText(g->username, MAX_NAME, username);
     g->hintsUsed = 0;
+    for (i = 0; i < MAX_ROOMS; i++) g->hintsPerRoom[i] = 0;
     g->current = g->puzzleHead;
     g->currentRoom = g->puzzleHead ? 1 : 0;
     g->finished = (g->puzzleHead == NULL);
@@ -170,8 +174,11 @@ int SubmitAnswer(Game *g, const char *answer)
 
 int UseHint(Game *g)
 {
+    int idx;
     if (!g || !g->current) return 0;
     g->hintsUsed++;
+    idx = g->currentRoom - 1;
+    if (idx >= 0 && idx < MAX_ROOMS) g->hintsPerRoom[idx]++;
     g->score = GetScore(g);
     copyText(g->feedback, FEEDBACK_LEN, g->current->hint);
     g->feedbackOk = 0; /* hint text is shown as info/warning color */
