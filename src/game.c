@@ -25,6 +25,52 @@ void InitGame(Game *g)
     g->feedback[0] = '\0';
     g->feedbackOk = 0;
     g->finished = 0;
+    g->attempts = NULL;
+}
+
+int GetScore(const Game *g)
+{
+    /* Score is computed from the attempt list and hints used.
+       - Each solved room is worth 100.
+       - Each wrong answer costs 10 (counted per room).
+       - Each hint costs 20.
+       - A solved room is worth at least 10. */
+    const Puzzle *p;
+    const Attempt *a;
+    int score = 0;
+    int wrongCount;
+    int solved;
+    int roomScore;
+
+    if (!g) return 0;
+
+    /* Walk the puzzle list (rooms) and look up attempts for each room. */
+    for (p = g->puzzleHead; p != NULL; p = p->next)
+    {
+        wrongCount = 0;
+        solved = 0;
+
+        /* Walk the attempt history linked list for this room. */
+        for (a = g->attempts; a != NULL; a = a->next)
+        {
+            if (strcmp(a->room, p->title) == 0)
+            {
+                if (a->correct) solved = 1;
+                else wrongCount++;
+            }
+        }
+
+        if (solved)
+        {
+            roomScore = 100 - (wrongCount * 10);
+            if (roomScore < 10) roomScore = 10; /* minimum per solved room */
+            score += roomScore;
+        }
+    }
+
+    score -= g->hintsUsed * 20;
+    if (score < 0) score = 0;
+    return score;
 }
 
 int LoadGameData(Game *g, const char *puzzlePath)
@@ -60,18 +106,28 @@ int LoadGameData(Game *g, const char *puzzlePath)
 void StartNewGame(Game *g, const char *username)
 {
     if (!g) return;
+
+    /* Clear old attempt history when starting fresh. */
+    if (g->attempts)
+    {
+        FreeAttempts(g->attempts);
+        g->attempts = NULL;
+    }
+
     copyText(g->username, MAX_NAME, username);
     g->hintsUsed = 0;
-    g->score = 0;
     g->current = g->puzzleHead;
     g->currentRoom = g->puzzleHead ? 1 : 0;
     g->finished = (g->puzzleHead == NULL);
+    g->score = GetScore(g);
     copyText(g->feedback, FEEDBACK_LEN, g->puzzleHead ? "Good luck, agent." : "No puzzles loaded.");
     g->feedbackOk = (g->puzzleHead != NULL);
 }
 
 int SubmitAnswer(Game *g, const char *answer)
 {
+    int correct;
+
     if (!g || !g->current) return -1;
     if (!answer || answer[0] == '\0')
     {
@@ -80,11 +136,16 @@ int SubmitAnswer(Game *g, const char *answer)
         return 0;
     }
 
-    if (CheckAnswer(g->current->answer, answer))
+    correct = CheckAnswer(g->current->answer, answer);
+
+    /* Record every submitted answer in the attempt history linked list. */
+    g->attempts = AddAttempt(g->attempts, g->current->title, answer, correct);
+
+    if (correct)
     {
-        /* Correct: award points and advance the puzzle pointer. */
-        g->score += 100;
+        /* Correct: advance the puzzle pointer to the next node. */
         g->current = g->current->next; /* linked-list progression */
+        g->score = GetScore(g);
         if (g->current == NULL)
         {
             g->finished = 1;
@@ -100,9 +161,8 @@ int SubmitAnswer(Game *g, const char *answer)
         return 1;
     }
 
-    /* Wrong answer: small penalty, but never below 0. */
-    g->score -= 10;
-    if (g->score < 0) g->score = 0;
+    /* Wrong answer: score is recomputed from history (includes -10 penalty). */
+    g->score = GetScore(g);
     copyText(g->feedback, FEEDBACK_LEN, "Wrong answer. Try again (-10).");
     g->feedbackOk = 0;
     return 0;
@@ -112,8 +172,7 @@ int UseHint(Game *g)
 {
     if (!g || !g->current) return 0;
     g->hintsUsed++;
-    g->score -= 20;
-    if (g->score < 0) g->score = 0;
+    g->score = GetScore(g);
     copyText(g->feedback, FEEDBACK_LEN, g->current->hint);
     g->feedbackOk = 0; /* hint text is shown as info/warning color */
     return 1;
@@ -126,6 +185,11 @@ void CleanupGame(Game *g)
     {
         FreePuzzles(g->puzzleHead);
         g->puzzleHead = NULL;
+    }
+    if (g->attempts)
+    {
+        FreeAttempts(g->attempts);
+        g->attempts = NULL;
     }
     g->current = NULL;
 }

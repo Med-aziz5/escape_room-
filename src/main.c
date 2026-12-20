@@ -2,6 +2,7 @@
 #include "ui.h"
 #include "game.h"
 #include "puzzles.h"
+#include "history.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -22,6 +23,44 @@ static int IsBlankName(const char *s)
     if (!s) return 1;
     while (s[i] == ' ') i++;
     return s[i] == '\0';
+}
+
+/* Draws attempt history on the victory screen (walks the linked list). */
+static void DrawAttemptHistory(const Attempt *head, int x, int y, int maxLines)
+{
+    const Attempt *a = head;
+    char line[180];
+    int shown = 0;
+    int total = 0;
+
+    /* Count total so we can show the last N entries if the list is long. */
+    while (a) { total++; a = a->next; }
+
+    a = head;
+    /* Skip older entries when there are more than maxLines. */
+    while (a && total > maxLines)
+    {
+        a = a->next;
+        total--;
+    }
+
+    DrawText("Attempt history:", x, y, 20, SKYBLUE);
+    y += 28;
+    if (!head)
+    {
+        DrawText("(no attempts)", x, y, 18, GRAY);
+        return;
+    }
+
+    while (a && shown < maxLines)
+    {
+        snprintf(line, sizeof(line), "%-14s | %-18s | %s",
+                 a->room, a->answer, a->correct ? "CORRECT" : "WRONG");
+        DrawText(line, x, y, 18, a->correct ? GREEN : (Color){ 220, 120, 120, 255 });
+        y += 22;
+        shown++;
+        a = a->next;
+    }
 }
 
 int main(void)
@@ -186,17 +225,18 @@ int main(void)
         }
         else if (screen == VICTORY)
         {
-            DrawCentered("SYSTEM ESCAPED!", 90, 48, GREEN);
-            DrawCentered("You solved all rooms.", 150, 24, RAYWHITE);
+            DrawCentered("SYSTEM ESCAPED!", 40, 40, GREEN);
 
             snprintf(scoreLabel, sizeof(scoreLabel), "Final score: %d", game.score);
-            DrawCentered(scoreLabel, 240, 30, YELLOW);
-            snprintf(hintLabel, sizeof(hintLabel), "Hints used: %d", game.hintsUsed);
-            DrawCentered(hintLabel, 280, 24, SKYBLUE);
-            DrawCentered(game.username, 320, 22, LIGHTGRAY);
+            DrawText(scoreLabel, 70, 100, 28, YELLOW);
+            snprintf(hintLabel, sizeof(hintLabel), "Hints used: %d   Attempts: %d", game.hintsUsed, CountAttempts(game.attempts));
+            DrawText(hintLabel, 70, 135, 20, SKYBLUE);
+            DrawText(game.username, 70, 162, 20, LIGHTGRAY);
 
-            DrawCentered("Attempt history will appear here in Step 3.", 380, 20, GRAY);
-            if (Button((Rectangle){ 325, 450, 250, 50 }, "Back to Menu")) next = MENU;
+            DrawPanel((Rectangle){ 60, 200, 780, 270 }, "HISTORY");
+            DrawAttemptHistory(game.attempts, 80, 235, 9);
+
+            if (Button((Rectangle){ 325, 500, 250, 45 }, "Back to Menu")) next = MENU;
         }
         else
         {
