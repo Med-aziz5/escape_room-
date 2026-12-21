@@ -6,6 +6,7 @@
 #include "save.h"
 #include <string.h>
 #include <stdio.h>
+#include <math.h>
 
 typedef enum { MENU, USERNAME, ROOM, VICTORY, CONTINUE_GAME, LEADERBOARD } Screen;
 
@@ -78,6 +79,15 @@ int main(void)
     char loadError[FEEDBACK_LEN];
     char saveMsg[FEEDBACK_LEN];
     const char *nameError = NULL;
+    int sw;
+    int sh;
+    int uiW;
+    int uiH;
+    float scale;
+    float ox;
+    float oy;
+    float winTime;
+    RenderTexture2D target;
 
     loadError[0] = '\0';
     saveMsg[0] = '\0';
@@ -91,12 +101,37 @@ int main(void)
         snprintf(loadError, sizeof(loadError), "%s", game.feedback); /* shown on menu; game still runs */
     }
 
-    InitWindow(900, 600, "Cyber Escape Room");
+    SetConfigFlags(FLAG_WINDOW_RESIZABLE);
+    InitWindow(1280, 720, "Cyber Escape Room");
     SetTargetFPS(60);
+    ToggleFullscreen(); /* start in full screen as requested */
+
+    uiW = SCREEN_W;
+    uiH = SCREEN_H;
+    target = LoadRenderTexture(uiW, uiH);
+    SetTextureFilter(target.texture, TEXTURE_FILTER_BILINEAR);
+    winTime = 0.0f;
 
     while (running && !WindowShouldClose())
     {
         next = screen;
+
+        /* Keep fullscreen toggle available (F11). */
+        if (IsKeyPressed(KEY_F11)) ToggleFullscreen();
+
+        /* Compute scale/offset so the fixed UI fits the current window. */
+        sw = GetScreenWidth();
+        sh = GetScreenHeight();
+        scale = (float)sw / (float)uiW;
+        if ((float)sh / (float)uiH < scale) scale = (float)sh / (float)uiH;
+        if (scale <= 0.0f) scale = 1.0f;
+        ox = ((float)sw - (float)uiW * scale) * 0.5f;
+        oy = ((float)sh - (float)uiH * scale) * 0.5f;
+
+        /* Map real mouse position to virtual UI coordinates (1280x720).
+           GetMousePosition() becomes (real + offset) * scale. */
+        SetMouseOffset(-(int)ox, -(int)oy);
+        SetMouseScale(1.0f / scale, 1.0f / scale);
 
         /* --- input / state updates (before drawing) --- */
         if (screen == USERNAME)
@@ -131,11 +166,12 @@ int main(void)
                 SubmitAnswer(&game, answerInput.text);
                 SaveGame(&game, "save/save.txt"); /* save after every answer */
                 TextInputInit(&answerInput, 63); /* clear box after submit */
-                if (game.finished) next = VICTORY;
+                if (game.finished) { winTime = 0.0f; next = VICTORY; }
             }
         }
         else if (screen == VICTORY)
         {
+            winTime += GetFrameTime();
             if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_ENTER)) next = MENU;
         }
         else if (screen == CONTINUE_GAME)
@@ -147,16 +183,16 @@ int main(void)
             if (IsKeyPressed(KEY_ESCAPE)) next = MENU;
         }
 
-        BeginDrawing();
+        BeginTextureMode(target);
         ClearBackground((Color){ 8, 14, 30, 255 });
 
         if (screen == MENU)
         {
-            DrawCentered("CYBER ESCAPE ROOM", 90, 50, GREEN);
-            DrawCentered("Solve the rooms. Escape the system.", 150, 20, LIGHTGRAY);
+            DrawCentered("CYBER ESCAPE ROOM", 110, 56, GREEN);
+            DrawCentered("Solve the rooms. Escape the system.", 180, 22, LIGHTGRAY);
 
-            if (Button((Rectangle){ 325, 220, 250, 50 }, "New Game")) { nameError = NULL; saveMsg[0] = '\0'; next = USERNAME; }
-            if (Button((Rectangle){ 325, 290, 250, 50 }, "Continue"))
+            if (Button((Rectangle){ 515, 270, 250, 55 }, "New Game")) { nameError = NULL; saveMsg[0] = '\0'; next = USERNAME; }
+            if (Button((Rectangle){ 515, 345, 250, 55 }, "Continue"))
             {
                 if (game.puzzleHead == NULL)
                 {
@@ -173,22 +209,22 @@ int main(void)
                     snprintf(saveMsg, sizeof(saveMsg), "No valid save found. Start a New Game.");
                 }
             }
-            if (Button((Rectangle){ 325, 360, 250, 50 }, "Leaderboard")) next = LEADERBOARD;
-            if (Button((Rectangle){ 325, 430, 250, 50 }, "Exit"))        running = false;
+            if (Button((Rectangle){ 515, 420, 250, 55 }, "Leaderboard")) next = LEADERBOARD;
+            if (Button((Rectangle){ 515, 495, 250, 55 }, "Exit"))        running = false;
 
             if (loadError[0] != '\0')
-                DrawCentered(loadError, 510, 20, RED);
+                DrawCentered(loadError, 590, 22, RED);
             else if (saveMsg[0] != '\0')
-                DrawCentered(saveMsg, 510, 20, ORANGE);
+                DrawCentered(saveMsg, 590, 22, ORANGE);
         }
         else if (screen == USERNAME)
         {
-            DrawCentered("NEW AGENT", 80, 44, GREEN);
-            DrawCentered("Enter your agent name (max 29 chars):", 160, 22, RAYWHITE);
+            DrawCentered("NEW AGENT", 100, 48, GREEN);
+            DrawCentered("Enter your agent name (max 29 chars):", 180, 24, RAYWHITE);
 
-            DrawTextInput((Rectangle){ 250, 220, 400, 50 }, &nameInput, true);
+            DrawTextInput((Rectangle){ 390, 260, 500, 56 }, &nameInput, true);
 
-            if (Button((Rectangle){ 250, 300, 190, 45 }, "Start"))
+            if (Button((Rectangle){ 390, 350, 240, 50 }, "Start"))
             {
                 if (IsBlankName(nameInput.text))
                     nameError = "Name cannot be empty.";
@@ -203,81 +239,110 @@ int main(void)
                     next = ROOM;
                 }
             }
-            if (Button((Rectangle){ 460, 300, 190, 45 }, "Back")) { nameError = NULL; next = MENU; }
+            if (Button((Rectangle){ 650, 350, 240, 50 }, "Back")) { nameError = NULL; next = MENU; }
 
             if (nameError)
-                DrawCentered(nameError, 370, 20, RED);
-            DrawCentered("Press Enter to start, Esc to go back.", 540, 18, GRAY);
+                DrawCentered(nameError, 430, 22, RED);
+            DrawCentered("Press Enter to start, Esc to go back.", 640, 20, GRAY);
         }
         else if (screen == ROOM)
         {
             if (game.current)
             {
                 snprintf(roomLabel, sizeof(roomLabel), "ROOM %d: %s", game.currentRoom, game.current->title);
-                DrawCentered(roomLabel, 30, 34, GREEN);
+                DrawCentered(roomLabel, 30, 38, GREEN);
 
                 snprintf(scoreLabel, sizeof(scoreLabel), "Score: %d", game.score);
-                DrawText(scoreLabel, 30, 35, 20, YELLOW);
+                DrawText(scoreLabel, 40, 40, 22, YELLOW);
                 snprintf(hintLabel, sizeof(hintLabel), "Hints: %d", game.hintsUsed);
-                DrawText(hintLabel, 760, 35, 20, YELLOW);
-                DrawText(game.username, 30, 60, 18, LIGHTGRAY);
+                DrawText(hintLabel, 1110, 40, 22, YELLOW);
+                DrawText(game.username, 40, 68, 20, LIGHTGRAY);
 
-                DrawPanel((Rectangle){ 60, 100, 780, 150 }, "MISSION");
-                DrawText(game.current->question, 80, 145, 22, RAYWHITE);
+                DrawPanel((Rectangle){ 80, 110, 1120, 260 }, "MISSION");
+                DrawTextWrapped(game.current->question, 110, 155, 1060, 24, RAYWHITE);
 
-                DrawText("Your answer:", 60, 280, 20, SKYBLUE);
-                DrawTextInput((Rectangle){ 60, 310, 780, 50 }, &answerInput, true);
+                DrawText("Your answer:", 80, 400, 22, SKYBLUE);
+                DrawTextInput((Rectangle){ 80, 435, 1120, 56 }, &answerInput, true);
 
-                if (Button((Rectangle){ 60, 390, 180, 45 }, "Submit"))
+                if (Button((Rectangle){ 80, 525, 200, 52 }, "Submit"))
                 {
                     SubmitAnswer(&game, answerInput.text);
                     SaveGame(&game, "save/save.txt"); /* save after every answer */
                     TextInputInit(&answerInput, 63);
-                    if (game.finished) next = VICTORY;
+                    if (game.finished) { winTime = 0.0f; next = VICTORY; }
                 }
-                if (Button((Rectangle){ 260, 390, 180, 45 }, "Hint"))
+                if (Button((Rectangle){ 310, 525, 200, 52 }, "Hint"))
                 {
                     UseHint(&game);
                     SaveGame(&game, "save/save.txt"); /* persist hint usage too */
                 }
-                if (Button((Rectangle){ 660, 390, 180, 45 }, "Back")) next = MENU;
+                if (Button((Rectangle){ 1000, 525, 200, 52 }, "Back")) next = MENU;
 
                 if (game.feedback[0] != '\0')
-                    DrawCentered(game.feedback, 470, 22, game.feedbackOk ? GREEN : ORANGE);
+                    DrawCentered(game.feedback, 610, 24, game.feedbackOk ? GREEN : ORANGE);
 
-                DrawCentered("Enter = submit   Esc = menu", 555, 18, GRAY);
+                DrawCentered("Enter = submit   Esc = menu   F11 = fullscreen", 670, 20, GRAY);
             }
             else
             {
-                DrawCentered("No puzzle loaded.", 250, 30, RED);
-                if (Button((Rectangle){ 325, 430, 250, 50 }, "Back")) next = MENU;
+                DrawCentered("No puzzle loaded.", 300, 30, RED);
+                if (Button((Rectangle){ 515, 500, 250, 55 }, "Back")) next = MENU;
             }
         }
         else if (screen == VICTORY)
         {
-            DrawCentered("SYSTEM ESCAPED!", 40, 40, GREEN);
+            int i;
+            float pulse = 1.0f + 0.05f * sinf(winTime * 3.0f);
+            int titleSize = (int)(48 * pulse);
+            Color glow = (Color){ 0, 255, 160, (unsigned char)(140 + 60 * (sinf(winTime * 2.5f) * 0.5f + 0.5f)) };
+
+            /* Simple celebration animation: pulsing title + falling confetti. */
+            for (i = 0; i < 60; i++)
+            {
+                int x = (i * 97) % SCREEN_W;
+                int y = (int)(winTime * (40 + (i % 7) * 12) + i * 37) % SCREEN_H;
+                Color c = (i % 3 == 0) ? GREEN : ((i % 3 == 1) ? SKYBLUE : YELLOW);
+                DrawRectangle(x, y, 6, 10, c);
+            }
+
+            DrawCentered("SYSTEM ESCAPED!", 46, titleSize, glow);
+            DrawCentered("ACCESS GRANTED - YOU WIN!", 100, 24, RAYWHITE);
 
             snprintf(scoreLabel, sizeof(scoreLabel), "Final score: %d", game.score);
-            DrawText(scoreLabel, 70, 100, 28, YELLOW);
+            DrawText(scoreLabel, 100, 145, 30, YELLOW);
             snprintf(hintLabel, sizeof(hintLabel), "Hints used: %d   Attempts: %d", game.hintsUsed, CountAttempts(game.attempts));
-            DrawText(hintLabel, 70, 135, 20, SKYBLUE);
-            DrawText(game.username, 70, 162, 20, LIGHTGRAY);
+            DrawText(hintLabel, 100, 182, 22, SKYBLUE);
+            DrawText(game.username, 100, 210, 22, LIGHTGRAY);
 
-            DrawPanel((Rectangle){ 60, 200, 780, 270 }, "HISTORY");
-            DrawAttemptHistory(game.attempts, 80, 235, 9);
+            DrawPanel((Rectangle){ 90, 250, 1100, 320 }, "HISTORY");
+            DrawAttemptHistory(game.attempts, 120, 290, 10);
 
-            if (Button((Rectangle){ 325, 500, 250, 45 }, "Back to Menu")) next = MENU;
+            if (Button((Rectangle){ 515, 600, 250, 52 }, "Back to Menu")) next = MENU;
         }
         else
         {
-            DrawCentered("Coming soon...", 250, 30, RAYWHITE);
-            if (Button((Rectangle){ 325, 430, 250, 50 }, "Back")) next = MENU;
+            DrawCentered("Coming soon...", 300, 30, RAYWHITE);
+            if (Button((Rectangle){ 515, 500, 250, 55 }, "Back")) next = MENU;
         }
 
+        EndTextureMode();
+
+        /* Draw the UI texture scaled to the actual (fullscreen) window. */
+        BeginDrawing();
+        ClearBackground(BLACK);
+        DrawTexturePro(target.texture,
+                       (Rectangle){ 0, 0, (float)uiW, -(float)uiH },
+                       (Rectangle){ ox, oy, (float)uiW * scale, (float)uiH * scale },
+                       (Vector2){ 0, 0 }, 0.0f, WHITE);
         EndDrawing();
+
         screen = next;
     }
 
+    /* Restore mouse mapping before exit. */
+    SetMouseOffset(0, 0);
+    SetMouseScale(1.0f, 1.0f);
+    UnloadRenderTexture(target);
     CleanupGame(&game);
     CloseWindow();
     return 0;

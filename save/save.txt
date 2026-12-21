@@ -1,0 +1,9 @@
+USERNAME|aa
+CURRENT_ROOM|4
+FINISHED|1
+HINTS_TOTAL|0
+HINTS_PER_ROOM|0,0,0,0
+ATTEMPT|Authentication|1|c
+ATTEMPT|Cryptography|1|caesar
+ATTEMPT|Forensics|1|c
+ATTEMPT|Master Lock|1|strong-caesar-45.9.1.7
